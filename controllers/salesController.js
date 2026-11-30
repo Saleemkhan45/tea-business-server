@@ -1,3 +1,4 @@
+import * as notificationService from '../services/notificationService.js'
 import * as saleService from '../services/saleService.js'
 import { getBusinessDate } from '../utils/businessDay.js'
 
@@ -31,6 +32,7 @@ export async function createSale(req, res) {
     customer: req.body.customerId ?? req.body.customer,
     createdBy: req.user.id,
   })
+  await notificationService.notifySaleAdded({ shop: req.user.shopId, sale, actor: req.user.id })
   res.status(201).json({ sale })
 }
 

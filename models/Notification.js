@@ -1,6 +1,9 @@
 import mongoose from 'mongoose'
 
-export const NOTIFICATION_TYPES = ['LOW_STOCK', 'PURCHASE_ADDED', 'SALES_UP', 'NO_PAYMENT_TODAY', 'KHATA_COLLECTION', 'WHATSAPP_MESSAGE']
+export const NOTIFICATION_TYPES = [
+  'SALE_ADDED', 'PURCHASE_ADDED', 'SUPPLIER_ADDED', 'KHATA_RECEIVED', 'PASSWORD_CHANGED', 'EMAIL_CHANGED',
+  'LOW_STOCK', 'SALES_UP', 'NO_PAYMENT_TODAY', 'KHATA_COLLECTION', 'WHATSAPP_MESSAGE',
+]
 export const NOTIFICATION_SEVERITIES = ['info', 'success', 'warning', 'danger']
 
 const notificationSchema = new mongoose.Schema({

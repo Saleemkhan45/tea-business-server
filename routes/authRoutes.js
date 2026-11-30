@@ -1,3 +1,4 @@
+import { notifyAccountSecurity } from '../services/notificationService.js'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
@@ -55,15 +56,15 @@ authRoutes.post('/authorize', requireAuth, requireTrustedOrigin, authorizationBu
   try { res.json(await issueApproval(req, req.body)) } catch (error) { next(error) }
 })
 authRoutes.post('/change-password', requireAuth, requireTrustedOrigin, passwordChangeLimit, validate(z.object({ currentPassword: z.string().min(1).max(256), newPassword: z.string().min(12).max(256), confirmPassword: z.string().min(12).max(256) }).strict().refine(value => value.newPassword === value.confirmPassword, 'New passwords must match.')), async (req, res, next) => {
-  try { const result = await changePassword(req, req.body); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
+  try { const result = await changePassword(req, req.body); await notifyAccountSecurity({ shop: req.user.shopId, userId: req.user.id, kind: 'password' }); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
 })
 
 authRoutes.post('/change-email', requireAuth, requireTrustedOrigin, passwordChangeLimit, validate(directEmailChangeSchema), async (req, res, next) => {
-  try { const result = await changeSignInEmail(req, req.body); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
+  try { const result = await changeSignInEmail(req, req.body); await notifyAccountSecurity({ shop: req.user.shopId, userId: req.user.id, kind: 'email' }); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
 })
 
 authRoutes.post('/verify-email', requireAuth, requireTrustedOrigin, passwordChangeLimit, validate(z.object({ token: z.string().regex(/^[a-f\d]{64}$/), currentPassword: z.string().min(1).max(256) }).strict()), async (req, res, next) => {
-  try { const result = await verifyEmailChange(req, req.body); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
+  try { const result = await verifyEmailChange(req, req.body); await notifyAccountSecurity({ shop: req.user.shopId, userId: req.user.id, kind: 'email' }); res.clearCookie(env.cookieName, cookieOptions()).json(result) } catch (error) { next(error) }
 })
 authRoutes.get('/account', requireAuth, async (req, res, next) => {
   try { res.json(await getAccount(req)) } catch (error) { next(error) }

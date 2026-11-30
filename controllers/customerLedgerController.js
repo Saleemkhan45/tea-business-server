@@ -1,3 +1,4 @@
+import { notifyKhataReceived } from '../services/notificationService.js'
 import * as customerLedgerService from '../services/customerLedgerService.js'
 import { getBusinessDate } from '../utils/businessDay.js'
 import {
@@ -63,6 +64,7 @@ export async function createPayment(req, res) {
   const transaction = await customerLedgerService.createPayment({
     ...req.body, ...scope(req), createdBy: req.user.id,
   })
+  await notifyKhataReceived({ shop: req.user.shopId, transaction, actor: req.user.id })
   res.status(201).json({ transaction: serializeTransaction(transaction) })
 }
 

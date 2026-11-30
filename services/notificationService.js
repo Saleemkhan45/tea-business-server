@@ -73,6 +73,108 @@ export async function create(payload) {
   }
 }
 
+// Activity notifications are best-effort: the business action has already been saved,
+// so a failure here must never turn a successful request into an error.
+const databaseReady = () => mongoose.connection.readyState === 1
+
+export async function notifyActivity(payload) {
+  if (!databaseReady()) return null
+  try {
+    return await create({ severity: 'info', meta: {}, ...payload })
+  } catch {
+    return null
+  }
+}
+
+async function actorName(userId) {
+  try {
+    const user = await User.findById(userId).select('name').lean()
+    return user?.name || 'A team member'
+  } catch {
+    return 'A team member'
+  }
+}
+
+export async function notifySaleAdded({ shop, sale, actor }) {
+  if (!databaseReady()) return null
+  const id = sale?._id ?? sale?.id
+  if (!id) return null
+  const who = await actorName(actor)
+  const customer = sale.customerName || 'Walk-in customer'
+  const product = sale.productName || 'tea'
+  const quantity = Number(sale.quantityKg ?? 0).toLocaleString('en-PK')
+  const due = Math.max(0, Number(sale.totalAmount ?? 0) - Number(sale.amountPaid ?? 0))
+  return notifyActivity({
+    shop, type: 'SALE_ADDED', severity: 'success',
+    title: `New sale to ${customer}`,
+    message: `${who} recorded ${quantity} kg ${product} for ${formatPkr(sale.totalAmount ?? 0)}${due > 0 ? ` (${formatPkr(due)} added to khata)` : ''}.`,
+    entityType: 'Sale', entityId: id,
+    meta: { customerName: customer, itemName: product, quantityKg: sale.quantityKg, totalAmount: sale.totalAmount, businessDate: sale.businessDate },
+    dedupeKey: `SALE_ADDED:${id}`,
+  })
+}
+
+export async function notifySupplierAdded({ shop, supplier, actor }) {
+  if (!databaseReady()) return null
+  const id = supplier?._id ?? supplier?.id
+  if (!id) return null
+  const who = await actorName(actor)
+  return notifyActivity({
+    shop, type: 'SUPPLIER_ADDED',
+    title: `Supplier added: ${supplier.name}`,
+    message: `${who} added ${supplier.name}${supplier.phone ? ` (${supplier.phone})` : ''} to the supplier directory.`,
+    entityType: 'Supplier', entityId: id,
+    meta: { supplierName: supplier.name },
+    dedupeKey: `SUPPLIER_ADDED:${id}`,
+  })
+}
+
+export async function notifyKhataReceived({ shop, transaction, actor }) {
+  if (!databaseReady()) return null
+  const id = transaction?._id ?? transaction?.id
+  if (!id || !transaction.customer) return null
+  const [who, customer] = await Promise.all([
+    actorName(actor),
+    Customer.findById(transaction.customer).select('name').lean().catch(() => null),
+  ])
+  const customerName = customer?.name ?? 'Customer'
+  return notifyActivity({
+    shop, type: 'KHATA_RECEIVED', severity: 'success',
+    title: `Khata payment from ${customerName}`,
+    message: `${who} received ${formatPkr(transaction.amountPkr ?? 0)} from ${customerName}.`,
+    entityType: 'Customer', entityId: transaction.customer,
+    meta: { customerName, totalAmount: transaction.amountPkr, businessDate: transaction.businessDate },
+    dedupeKey: `KHATA_RECEIVED:${id}`,
+  })
+}
+
+export async function notifyAccountSecurity({ shop, userId, kind }) {
+  if (!databaseReady()) return null
+  if (!shop || !userId) return null
+  const who = await actorName(userId)
+  const password = kind === 'password'
+  const type = password ? 'PASSWORD_CHANGED' : 'EMAIL_CHANGED'
+  return notifyActivity({
+    shop, type, severity: 'warning',
+    title: password ? 'Password changed' : 'Sign-in email changed',
+    message: password
+      ? `${who} changed their password. Other devices were signed out.`
+      : `${who} changed their sign-in email. If this was not expected, review account security in Settings.`,
+    entityType: 'User', entityId: userId,
+    meta: {},
+    dedupeKey: `${type}:${userId}:${Date.now()}`,
+  })
+}
+
+export async function notifyPurchaseAdded(purchaseId) {
+  if (!databaseReady() || !purchaseId) return null
+  try {
+    return await evaluatePurchase(purchaseId)
+  } catch {
+    return null
+  }
+}
+
 export async function evaluateStock(itemId) {
   const item = await Item.findById(itemId)
   if (!item || item.status !== 'active') return null
