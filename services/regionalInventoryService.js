@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import mongoose from 'mongoose'
+import { CustomerLedgerTransaction } from '../models/CustomerLedgerTransaction.js'
 import { Region } from '../models/Region.js'
 import { RegionalStock } from '../models/RegionalStock.js'
 import { RegionalStockOperation } from '../models/RegionalStockOperation.js'
@@ -101,7 +102,9 @@ export async function updateRegion({ shop, actor, regionId, ...input }) {
   if (!region) throw inventoryError('Region not found.', 404)
   return region
 }
-// Regions with stock, stock movements, sales or purchases are kept so inventory and reports stay accurate.
+// Removes the region together with everything recorded for it: its stock, stock movements,
+// sales made from it (and their khata purchase entries) and purchases received into it.
+// Cash book entries are left as recorded because they track money that actually moved.
 export async function deleteRegion({ shop, actor, regionId }) {
   regionId = objectId(regionId, 'Region')
   await requireManager(shop, actor)
@@ -111,18 +114,29 @@ export async function deleteRegion({ shop, actor, regionId }) {
       await requireManager(shop, actor, session)
       const region = await Region.findOne({ shop, _id: regionId }).session(session).lean()
       if (!region) throw inventoryError('Region not found.', 404)
-      const [stocked, operation, sale, purchase] = await Promise.all([
-        RegionalStock.exists({ shop, region: regionId, quantityGrams: { $ne: 0 } }).session(session),
-        RegionalStockOperation.exists({ shop, $or: [{ region: regionId }, { destination: regionId }] }).session(session),
-        Sale.exists({ shop, $or: [{ sellingRegion: regionId }, { 'inventoryMovements.region': regionId }] }).session(session),
-        Purchase.exists({ shop, receivingRegion: regionId }).session(session),
+      const saleFilter = { shop, $or: [{ sellingRegion: regionId }, { 'inventoryMovements.region': regionId }] }
+      const sales = await Sale.find(saleFilter).select('_id').session(session).lean()
+      const saleIds = sales.map(sale => sale._id)
+      const [ledgerEntries, removedSales, purchases, operations, stock] = await Promise.all([
+        saleIds.length ? CustomerLedgerTransaction.deleteMany({ shop, saleId: { $in: saleIds } }, { session }) : { deletedCount: 0 },
+        Sale.deleteMany(saleFilter, { session }),
+        Purchase.deleteMany({ shop, receivingRegion: regionId }, { session }),
+        RegionalStockOperation.deleteMany({ shop, $or: [{ region: regionId }, { destination: regionId }] }, { session }),
+        RegionalStock.deleteMany({ shop, region: regionId }, { session }),
       ])
-      if (stocked) throw inventoryError('This region still has stock. Move or correct its stock to 0 before deleting.', 409)
-      if (operation || sale || purchase) throw inventoryError('This region has stock, sales or purchase history and cannot be deleted. Mark it inactive instead.', 409)
-      await RegionalStock.deleteMany({ shop, region: regionId }, { session })
       await Supplier.updateMany({ shop, regions: regionId }, { $pull: { regions: regionId } }, { session })
       await Region.deleteOne({ shop, _id: regionId }, { session })
-      return { deleted: true, id: regionId }
+      return {
+        deleted: true,
+        id: regionId,
+        removed: {
+          sales: removedSales.deletedCount,
+          ledgerEntries: ledgerEntries.deletedCount,
+          purchases: purchases.deletedCount,
+          stockMovements: operations.deletedCount,
+          stockItems: stock.deletedCount,
+        },
+      }
     })
   } finally { await session.endSession() }
 }
