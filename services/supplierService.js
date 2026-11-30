@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import mongoose from 'mongoose'
 import { createHash, randomUUID } from 'node:crypto'
 import { Supplier } from '../models/Supplier.js'
 import { Purchase } from '../models/Purchase.js'
@@ -169,4 +170,28 @@ export async function supplierDetails({ shop, supplierId, from, to }) {
   const purchases = await Purchase.find({ shop, supplier: supplier._id, ...dates(from, to) }).sort({ businessDate: -1, createdAt: -1, _id: -1 }).lean()
   const movements = await RegionalStockOperation.find({ shop, purchase: { $in: purchases.map(row => row._id) }, type: { $in: ['purchase_receipt', 'purchase_reversal'] } }).sort({ createdAt: -1, _id: -1 }).lean()
   return { supplier: { ...supplier, revision: supplier.revision ?? 0 }, purchases, movements, stats: supplierStats(purchases) }
+}
+
+// Removes the supplier together with their purchases and the stock records of those purchases.
+// Stock already received stays in the regions and cash book entries stay as recorded,
+// because they track tea and money that physically moved.
+export async function deleteSupplier({ shop, actor, supplierId }) {
+  const id = objectId(supplierId, 'Supplier')
+  await requireManager(shop, actor)
+  const session = await mongoose.startSession()
+  try {
+    return await session.withTransaction(async () => {
+      await requireManager(shop, actor, session)
+      const supplier = await Supplier.findOne({ shop, _id: id }).select('_id').session(session).lean()
+      if (!supplier) throw supplierError('SUPPLIER_NOT_FOUND', 'Supplier not found.', 404)
+      const purchases = await Purchase.find({ shop, supplier: id }).select('_id').session(session).lean()
+      const purchaseIds = purchases.map(purchase => purchase._id)
+      const [removedPurchases, operations] = await Promise.all([
+        Purchase.deleteMany({ shop, supplier: id }, { session }),
+        purchaseIds.length ? RegionalStockOperation.deleteMany({ shop, purchase: { $in: purchaseIds } }, { session }) : { deletedCount: 0 },
+      ])
+      await Supplier.deleteOne({ shop, _id: id }, { session })
+      return { deleted: true, id: String(id), removed: { purchases: removedPurchases.deletedCount, stockMovements: operations.deletedCount } }
+    })
+  } finally { await session.endSession() }
 }

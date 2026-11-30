@@ -20,6 +20,7 @@ supplierRoutes.get('/:supplierId/profile', validate(profileQuery, 'query'), asyn
 supplierRoutes.get('/:supplierId/history', validate(profileQuery, 'query'), async (req, res) => res.json(await supplierHistory({ ...req.query, supplierId: req.params.supplierId, shop: req.user.shopId })))
 supplierRoutes.get('/:supplierId', async (req, res) => res.json(await suppliers.supplierDetails({ from: req.query.from, to: req.query.to, supplierId: req.params.supplierId, ...scope(req) })))
 supplierRoutes.patch('/:supplierId', async (req, res) => res.json({ supplier: await suppliers.saveSupplier({ ...req.body, supplierId: req.params.supplierId, ...scope(req) }) }))
+supplierRoutes.delete('/:supplierId', async (req, res) => res.json(await suppliers.deleteSupplier({ supplierId: req.params.supplierId, ...scope(req) })))
 supplierRoutes.use(mapSupplierError)
 purchaseRoutes.use('/suppliers', supplierRoutes)
 purchaseRoutes.get('/', async (req, res) => res.json({ purchases: await purchases.listPurchases({ ...scope(req), regionId: req.query.regionId, from: req.query.from, to: req.query.to }) }))
