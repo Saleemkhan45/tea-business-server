@@ -11,7 +11,17 @@ function canonical(value) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]))
   return value
 }
-export const actionHash = (method, path, body) => createHash('sha256').update(JSON.stringify([method.toUpperCase(), path, canonical(body ?? null)])).digest('hex')
+// A bodyless DELETE can surface as undefined, '', or {} depending on the host (Vercel pre-parses bodies),
+// while the browser signs it as null; treat every empty body the same so the approval still matches.
+function normalizeBody(body) {
+  if (body === undefined || body === null || body === '') return null
+  if (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0) return null
+  return body
+}
+function requestBody(req) {
+  try { return req.body } catch { return undefined }
+}
+export const actionHash = (method, path, body) => createHash('sha256').update(JSON.stringify([method.toUpperCase(), path, canonical(normalizeBody(body))])).digest('hex')
 export const hashToken = token => createHash('sha256').update(token).digest('hex')
 export function trustedBoundary(req) {
   const supplied = Buffer.from(req.get('x-tea-trusted-boundary') ?? '')
@@ -42,7 +52,7 @@ export async function issueApproval(req, { password, email, method, path, payloa
 export async function consumeApproval(req) {
   const token = req.get('x-action-authorization') ?? ''
   if (!/^[a-f\d]{64}$/.test(token)) throw fail('Authorize this change with your password.')
-  const match = { tokenHash: hashToken(token), actionHash: actionHash(req.method, req.originalUrl, req.body), expiresAt: { $gt: new Date() }, usedAt: null }
+  const match = { tokenHash: hashToken(token), actionHash: actionHash(req.method, req.originalUrl, requestBody(req)), expiresAt: { $gt: new Date() }, usedAt: null }
   // Atomic consume across API processes; even failed downstream writes require a new approval.
   const session = await AuthSession.findOneAndUpdate({ _id: req.auth.session._id, revokedAt: null, approvals: { $elemMatch: match } }, { $set: { 'approvals.$.usedAt': new Date() } }, { new: false }).select('+approvals').lean()
   const grant = session?.approvals?.find(value => value.tokenHash === match.tokenHash && !value.usedAt)
