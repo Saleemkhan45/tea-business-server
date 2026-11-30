@@ -12,6 +12,8 @@ import { CustomerLedgerTransaction } from '../models/CustomerLedgerTransaction.j
 import { CustomerPayment } from '../models/CustomerPayment.js'
 import { Sale } from '../models/Sale.js'
 import { CollectionOccurrence, CollectionSchedule } from '../models/CollectionSchedule.js'
+import { ReminderDelivery } from '../models/ReminderDelivery.js'
+import { WhatsAppContact, WhatsAppConversation } from '../models/WhatsApp.js'
 import * as ledgerRepository from '../repositories/customerLedgerTransactionRepository.js'
 import * as customerLedgerService from './customerLedgerService.js'
 
@@ -232,27 +234,42 @@ export async function updateCustomer(input = {}, options = {}) {
   }
 }
 
-// Customers with any financial history are kept so the khata, sales and reports stay accurate.
+// Removes the customer together with everything recorded for them: sales, khata entries,
+// payments, collection schedules and WhatsApp links. Cash book entries and stock levels are
+// left untouched because they record money and tea that physically moved.
 export async function deleteCustomer(input = {}) {
   const shop = requireObjectId(input.shop, 'Shop')
   const customerId = requireObjectId(input.customerId, 'Customer')
   if (!['owner', 'admin'].includes(input.role)) throw httpError('Only an owner or admin can delete customers.', 403)
   const customer = await Customer.findOne({ _id: customerId, shop }).select('_id').lean()
   if (!customer) throw httpError('Customer not found.', 404)
-  const [ledgerEntry, payment, sale] = await Promise.all([
-    CustomerLedgerTransaction.exists({ shop, customer: customerId }),
-    CustomerPayment.exists({ shop, customer: customerId }),
-    Sale.exists({ shop, customer: customerId }),
-  ])
-  if (ledgerEntry || payment || sale) {
-    throw httpError('This customer has sales or khata history and cannot be deleted. Mark the customer inactive instead.', 409)
+
+  const session = await mongoose.startSession()
+  try {
+    let removed
+    await session.withTransaction(async () => {
+      const scope = { shop, customer: customerId }
+      const occurrences = await CollectionOccurrence.find(scope).select('_id').session(session).lean()
+      const occurrenceIds = occurrences.map(occurrence => occurrence._id)
+      const [sales, ledgerEntries, payments] = await Promise.all([
+        Sale.deleteMany(scope, { session }),
+        CustomerLedgerTransaction.deleteMany(scope, { session }),
+        CustomerPayment.deleteMany(scope, { session }),
+      ])
+      await Promise.all([
+        occurrenceIds.length ? ReminderDelivery.deleteMany({ shop, occurrence: { $in: occurrenceIds } }, { session }) : null,
+        CollectionOccurrence.deleteMany(scope, { session }),
+        CollectionSchedule.deleteMany(scope, { session }),
+        WhatsAppContact.deleteMany(scope, { session }),
+        WhatsAppConversation.updateMany(scope, { $unset: { customer: '' } }, { session }),
+      ])
+      await Customer.deleteOne({ _id: customerId, shop }, { session })
+      removed = { sales: sales.deletedCount, ledgerEntries: ledgerEntries.deletedCount, payments: payments.deletedCount }
+    })
+    return { deleted: true, id: String(customerId), removed }
+  } finally {
+    await session.endSession()
   }
-  await Promise.all([
-    CollectionOccurrence.deleteMany({ shop, customer: customerId }),
-    CollectionSchedule.deleteMany({ shop, customer: customerId }),
-  ])
-  await Customer.deleteOne({ _id: customerId, shop })
-  return { deleted: true, id: String(customerId) }
 }
 
 export async function createCustomer(input, options = {}) {
