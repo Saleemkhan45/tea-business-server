@@ -7,7 +7,6 @@ import { notificationRoutes } from './notificationRoutes.js'
 import { salesRoutes } from './salesRoutes.js'
 import { regionalInventoryRoutes } from './regionalInventoryRoutes.js'
 import { purchaseRoutes } from './purchaseRoutes.js'
-import { whatsappRoutes } from '../whatsapp/routes.js'
 import { manualCashRoutes } from '../manual-cashbook/routes.js'
 
 export const apiRoutes = express.Router()
@@ -24,5 +23,4 @@ apiRoutes.use('/sales', salesRoutes)
 apiRoutes.use('/regional', regionalInventoryRoutes)
 apiRoutes.use('/purchases', purchaseRoutes)
 apiRoutes.use('/notifications', notificationRoutes)
-apiRoutes.use('/whatsapp', whatsappRoutes)
 apiRoutes.use('/cashbook', manualCashRoutes)

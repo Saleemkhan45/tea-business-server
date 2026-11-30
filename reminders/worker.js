@@ -11,12 +11,11 @@ import { balancePkr } from '../services/customerLedgerCalculations.js'
 import { collectionState, addDays } from '../services/collectionCalculations.js'
 import { runCollectionReminderJob } from '../services/collectionNotifications.js'
 import { getBusinessDate } from '../utils/businessDay.js'
-import { reminderConfig, operatorApproved, providerReady } from './config.js'
+import { reminderConfig, providerReady } from './config.js'
 import { unprotect } from './privacy.js'
 import { requireReminderIndexes } from './readiness.js'
 import { eligibleOccurrence, failurePolicy, nextAllowedTime } from './policy.js'
-import { sendPush, sendWhatsApp } from './providers.js'
-import { reconcileReceipts } from './receipts.js'
+import { sendPush } from './providers.js'
 
 async function pending(occurrence, now) {
   if (!await Shop.exists({ _id: occurrence.shop, status: 'active' })) return false
@@ -43,9 +42,6 @@ export async function enqueueReminders(now = new Date()) {
     const settings = await ReminderSettings.findOne({ shop: occurrence.shop }).lean()
     if (!settings) continue
     const channels = occurrence.channels ?? ['in_app'], next = nextAllowedTime(now, settings)
-    if (settings.whatsapp && settings.operator && channels.includes('whatsapp')) {
-      await queue(occurrence, 'whatsapp', settings.phoneHash, settings.operator, next)
-    }
     if (settings.push && channels.includes('push')) {
       const devices = await PushDevice.find({ shop: occurrence.shop, active: true }).lean()
       for (const device of devices) await queue(occurrence, 'push', String(device._id), device.user, next)
@@ -59,17 +55,12 @@ async function destination(delivery, config, now) {
     || !(occurrence.channels ?? []).includes(delivery.channel) || !await userEnabled(delivery.shop, delivery.user, now)) return null
   const allowedAt = nextAllowedTime(now, settings)
   if (allowedAt > now) return { defer: allowedAt }
-  if (delivery.channel === 'whatsapp') {
-    if (!settings.consentAt || String(settings.operator) !== String(delivery.user) || settings.phoneHash !== delivery.recipient) return null
-    const phone = unprotect(settings.protectedPhone, config.encryptionKey, `${delivery.shop}:operator`)
-    if (!operatorApproved(config, delivery.shop, phone)) return null
-    return { phone }
-  }
+  if (delivery.channel !== 'push') return null
   const device = await PushDevice.findOne({ _id: delivery.recipient, shop: delivery.shop, user: delivery.user, active: true }).lean()
   if (!device || !await AuthSession.exists({ _id: device.session, shop: delivery.shop, user: delivery.user, revokedAt: null, expiresAt: { $gt: now } })) return null
   return { subscription: unprotect(device.protectedSubscription, config.encryptionKey, `${device.shop}:${device.user}:${device.endpointHash}`) }
 }
-export async function processDelivery(delivery, config, now = new Date(), providers = { sendPush, sendWhatsApp }) {
+export async function processDelivery(delivery, config, now = new Date(), providers = { sendPush }) {
   const claim = { _id: delivery._id, status: 'leased', leaseToken: delivery.leaseToken }
   const target = await destination(delivery, config, now)
   if (!target) return ReminderDelivery.updateOne(claim, { $set: { status: 'cancelled', safeErrorCode: 'recipient_or_collection_ineligible' } })
@@ -82,7 +73,7 @@ export async function processDelivery(delivery, config, now = new Date(), provid
   const sending = { _id: delivery._id, status: 'sending', leaseToken: delivery.leaseToken }
   let result
   try {
-    result = delivery.channel === 'push' ? await providers.sendPush(target.subscription, config) : await providers.sendWhatsApp(target.phone, config)
+    result = await providers.sendPush(target.subscription, config)
   } catch (error) {
     result = failurePolicy(error, delivery.attempts + 1, now)
     if (delivery.channel === 'push' && result.safeErrorCode === 'recipient_expired') {
@@ -95,7 +86,6 @@ export async function processDelivery(delivery, config, now = new Date(), provid
 }
 export async function runDeliveryWorker({ now = new Date(), limit = 100, config = reminderConfig() } = {}) {
   await requireReminderIndexes()
-  await reconcileReceipts(config)
   await runCollectionReminderJob()
   await enqueueReminders(now)
   await ReminderDelivery.updateMany({ status: 'sending', leaseUntil: { $lte: now } }, { $set: { status: 'uncertain', safeErrorCode: 'worker_interrupted_after_send_boundary' } })
@@ -109,6 +99,5 @@ export async function runDeliveryWorker({ now = new Date(), limit = 100, config 
     try { await processDelivery(row, config, new Date()) }
     catch { failedClaims++ } // Persisted leases recover; never log provider objects or recipients.
   }
-  await reconcileReceipts(config)
   return { failedClaims }
 }

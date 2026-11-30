@@ -197,10 +197,8 @@ describe('offline authentication routes', () => {
     expect((await signIn({ email: user.email, password: 'new offline passphrase' })).status).toBe(200)
   })
   it('protects delivery configuration and simulated tests with shop roles and existing CSRF', async () => {
-    expect((await fetch(`${baseUrl}/api/v1/whatsapp/conversations`)).status).toBe(401)
     expect((await fetch(`${baseUrl}/api/v1/notifications/collections/capabilities`)).status).toBe(401)
     const { cookie, body } = await signedSession()
-    expect((await fetch(`${baseUrl}/api/v1/whatsapp/conversations/${customerId}/reply`, { method: 'POST', headers: { Cookie: cookie, Origin: env.clientOrigin } })).status).toBe(403)
     const endpoint = `${baseUrl}/api/v1/notifications/collections/test`
     expect((await fetch(endpoint, { method: 'POST', headers: { Cookie: cookie, Origin: env.clientOrigin } })).status).toBe(403)
     const approval = await fetch(`${baseUrl}/api/v1/auth/authorize`, { method: 'POST', headers: { Cookie: cookie, Origin: env.clientOrigin, 'X-CSRF-Token': body.csrfToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ password, method: 'POST', path: '/api/v1/notifications/collections/test', payload: {} }) }).then(response => response.json())
@@ -208,7 +206,6 @@ describe('offline authentication routes', () => {
     expect(simulation.status).toBe(200)
     expect((await simulation.json()).status).toBe('simulated')
     user.role = 'staff'
-    expect((await fetch(`${baseUrl}/api/v1/whatsapp/integration`, { headers: { Cookie: cookie } })).status).toBe(403)
     expect((await fetch(`${baseUrl}/api/v1/notifications/collections/settings`, { headers: { Cookie: cookie } })).status).toBe(403)
   })
   it('logs in with a verified password, sets an HttpOnly cookie and never exposes credentials or JWT', async () => {

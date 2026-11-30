@@ -15,7 +15,6 @@ vi.mock('../models/NotificationSettings.js', () => ({ NotificationSettings: { fi
 vi.mock('../models/CustomerLedgerTransaction.js', () => ({ CustomerLedgerTransaction: { find: db.ledger } }))
 vi.mock('../services/collectionNotifications.js', () => ({ runCollectionReminderJob: db.inApp }))
 vi.mock('./readiness.js', () => ({ requireReminderIndexes: db.indexes }))
-vi.mock('./receipts.js', () => ({ reconcileReceipts: async () => {} }))
 import { enqueueReminders, processDelivery, runDeliveryWorker } from './worker.js'
 import { protect } from './privacy.js'
 
@@ -45,10 +44,10 @@ describe('durable external reminder orchestration offline', () => {
     expect(db.update.mock.calls[0][2]).toEqual({ upsert: true })
     expect(db.ledger).toHaveBeenCalledWith({ shop: 'shop', customer: 'customer' })
   })
-  it('simulates without contacting either provider', async () => {
-    const providers = { sendPush: vi.fn(), sendWhatsApp: vi.fn() }
+  it('simulates without contacting the push provider', async () => {
+    const providers = { sendPush: vi.fn() }
     await processDelivery(row, { ...config, live: false }, now, providers)
-    expect(providers.sendPush).not.toHaveBeenCalled(); expect(providers.sendWhatsApp).not.toHaveBeenCalled()
+    expect(providers.sendPush).not.toHaveBeenCalled()
     expect(db.update.mock.calls[0][1].$set.status).toBe('simulated')
   })
   it('cancels a logged-out device before any send', async () => {

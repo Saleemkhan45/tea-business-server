@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, createHmac } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 
 function key(value) {
   if (!/^[a-fA-F0-9]{64}$/.test(value)) throw Object.assign(new Error('Notification encryption requires deployment configuration.'), { statusCode: 503 })
@@ -18,15 +18,6 @@ export function unprotect(value, secret, context) {
   return JSON.parse(Buffer.concat([cipher.update(encrypted), cipher.final()]).toString())
 }
 export function fingerprint(value) { return createHash('sha256').update(value).digest('hex') }
-export function validSignature(raw, signature, secret) {
-  if (!secret || !/^sha256=[a-f0-9]{64}$/.test(signature ?? '')) return false
-  const expected = createHmac('sha256', secret).update(raw).digest()
-  return timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'))
-}
-export function safeEqual(first, second) {
-  const a = Buffer.from(first ?? ''), b = Buffer.from(second ?? '')
-  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b)
-}
 
 // Provider domains only: browser-provided endpoints must never become arbitrary SSRF targets.
 export function allowedPushEndpoint(value) {

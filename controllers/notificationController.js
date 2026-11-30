@@ -17,14 +17,8 @@ export const idParamSchema = z.object({
   id: z.string().refine(value => mongoose.Types.ObjectId.isValid(value), 'Invalid notification id.'),
 })
 
-const enabledSettingsSchema = z.object({
-  WHATSAPP_MESSAGE: z.boolean().optional(),
-  KHATA_COLLECTION: z.boolean().optional(),
-  LOW_STOCK: z.boolean().optional(),
-  PURCHASE_ADDED: z.boolean().optional(),
-  SALES_UP: z.boolean().optional(),
-  NO_PAYMENT_TODAY: z.boolean().optional(),
-})
+// Every current notification type can be switched on or off.
+const enabledSettingsSchema = z.object(Object.fromEntries(NOTIFICATION_TYPES.map(type => [type, z.boolean().optional()])))
 
 export const updateSettingsSchema = z.object({
   enabled: enabledSettingsSchema.optional(),
@@ -39,7 +33,8 @@ export const updateSettingsSchema = z.object({
 
 function normalizeEnabled(settings) {
   const saved = settings?.enabled instanceof Map ? Object.fromEntries(settings.enabled) : settings?.enabled ?? {}
-  return { ...DEFAULT_NOTIFICATION_ENABLED, ...saved }
+  // Only report current types, so retired ones (such as WhatsApp messages) disappear from Settings.
+  return Object.fromEntries(NOTIFICATION_TYPES.map(type => [type, saved[type] ?? DEFAULT_NOTIFICATION_ENABLED[type]]))
 }
 
 async function getSettingsForUser(userId) {

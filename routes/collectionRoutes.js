@@ -13,7 +13,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
 }, 'Choose a valid business date.')
 export const scheduleSchema = z.object({
   frequency: z.enum(['weekly', 'one_time']).default('weekly'),
-  channels: z.array(z.enum(['in_app', 'push', 'whatsapp', 'customer_whatsapp'])).min(1).max(4)
+  channels: z.array(z.enum(['in_app', 'push'])).min(1).max(2)
     .refine(values => new Set(values).size === values.length).default(['in_app']),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7)
     .refine(values => new Set(values).size === values.length, 'Weekdays must be unique.'),

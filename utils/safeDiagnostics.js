@@ -12,7 +12,7 @@ export function databaseFailure(error) {
 }
 
 export function diagnosticRoute(req) {
-  const prefix = req.baseUrl?.match(/^\/api\/v1\/(auth|sales|customers|collections|regional|purchases|notifications|whatsapp|cashbook)(?=\/|$)/)?.[0] ?? ''
+  const prefix = req.baseUrl?.match(/^\/api\/v1\/(auth|sales|customers|collections|regional|purchases|notifications|cashbook)(?=\/|$)/)?.[0] ?? ''
   const template = req.route?.path
   return typeof template === 'string' && /^\/[\w/:.-]*$/.test(template) ? prefix + template : '/unmatched'
 }

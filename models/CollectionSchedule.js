@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 
 const settings = {
   frequency: { type: String, enum: ['weekly', 'one_time'], default: 'weekly' },
+  // 'whatsapp' values are legacy (WhatsApp was removed) and kept only so older records still load.
   channels: { type: [String], enum: ['in_app', 'push', 'whatsapp', 'customer_whatsapp'], default: ['in_app'] },
   weekdays: { type: [Number], required: true },
   expectedAmount: { type: Number, required: true },

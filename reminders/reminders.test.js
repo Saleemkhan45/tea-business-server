@@ -1,14 +1,13 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { reminderConfig, operatorApproved } from './config.js'
-import { protect, unprotect, allowedPushEndpoint, validSignature } from './privacy.js'
+import { reminderConfig } from './config.js'
+import { protect, unprotect, allowedPushEndpoint } from './privacy.js'
 import { failurePolicy, nextAllowedTime, eligibleOccurrence } from './policy.js'
-import { sendWhatsApp, sendPush, whatsappPayload } from './providers.js'
+import { sendPush } from './providers.js'
 import { scheduledOn, nextCollectionDate, reminderInstant } from '../services/collectionCalculations.js'
 import { settingsSchema, subscriptionSchema } from './routes.js'
 
-const config = { ...reminderConfig({}), whatsappToken: 'offline-not-a-real-token', businessId: '123', phoneId: '456',
-  version: 'v99.0', template: 'operator_collection_due', language: 'en', appSecret: 'offline-app-secret', verifyToken: 'offline-verify' }
+const config = { ...reminderConfig({}), vapidPublic: 'offline-public', vapidPrivate: 'offline-private', vapidSubject: 'mailto:offline@example.invalid' }
 const now = new Date('2026-10-21T05:00:00Z')
 describe('collection schedule additions', () => {
   it('schedules one date without inventing a repeating weekday', () => {
@@ -27,12 +26,6 @@ describe('collection schedule additions', () => {
   })
 })
 describe('delivery privacy and deployment gates', () => {
-  it('defaults to dry run and requires approval for this particular shop', () => {
-    expect(reminderConfig({}).live).toBe(false)
-    const settings = { approvedRecipients: JSON.stringify({ shop: ['+923001234567'] }) }
-    expect(operatorApproved(settings, 'shop', '+923001234567')).toBe(true)
-    expect(operatorApproved(settings, 'other-shop', '+923001234567')).toBe(false)
-  })
   it('encrypts subscription credentials with tenant-bound authenticated encryption', () => {
     const key = 'a'.repeat(64), value = { endpoint: 'https://fcm.googleapis.com/device', keys: { auth: 'secret' } }
     const encrypted = protect(value, key, 'shop:user')
@@ -46,30 +39,10 @@ describe('delivery privacy and deployment gates', () => {
   })
   it('validates public subscription keys and rejects unknown settings', () => {
     expect(subscriptionSchema.safeParse({ endpoint: 'https://fcm.googleapis.com/device', keys: { auth: 'x', p256dh: 'x' } }).success).toBe(false)
-    expect(settingsSchema.safeParse({ push: false, whatsapp: true, customerMode: true, quietStart: '21:00', quietEnd: '08:00', revision: 0 }).success).toBe(false)
-  })
-  it('requires the exact raw-body webhook signature', () => {
-    const raw = Buffer.from('{"offline":true}')
-    const signature = `sha256=${createHmac('sha256', config.appSecret).update(raw).digest('hex')}`
-    expect(validSignature(raw, signature, config.appSecret)).toBe(true)
-    expect(validSignature(Buffer.from('{}'), signature, config.appSecret)).toBe(false)
-    expect(validSignature(raw, signature, '')).toBe(false)
+    expect(settingsSchema.safeParse({ push: false, whatsapp: true, quietStart: '21:00', quietEnd: '08:00', revision: 0 }).success).toBe(false)
   })
 })
 describe('provider adapters without network activity', () => {
-  it('builds only approved privacy-minimized template messages', () => {
-    expect(whatsappPayload('+923001234567', config)).toEqual({ messaging_product: 'whatsapp', to: '923001234567', type: 'template', template: { name: 'operator_collection_due', language: { code: 'en' } } })
-    expect(() => whatsappPayload('03001234567', config)).toThrow()
-  })
-  it('records acceptance, not delivery, and uses a fixed official endpoint', async () => {
-    const request = vi.fn().mockResolvedValue(new Response('{"messages":[{"id":"offline-message"}]}'))
-    expect(await sendWhatsApp('+923001234567', config, request)).toEqual({ status: 'accepted', providerMessageId: 'offline-message' })
-    expect(request.mock.calls[0][0]).toBe('https://graph.facebook.com/v99.0/456/messages')
-  })
-  it('does not leak provider error bodies', async () => {
-    const request = vi.fn().mockResolvedValue(new Response('private provider details', { status: 429, headers: { 'retry-after': '120' } }))
-    await expect(sendWhatsApp('+923001234567', config, request)).rejects.toEqual({ statusCode: 429, retryAfter: '120' })
-  })
   it('sends a generic push and never a customer name, balance or token', async () => {
     const send = vi.fn().mockResolvedValue({ statusCode: 201 })
     await expect(sendPush({ endpoint: 'https://fcm.googleapis.com/device' }, config, send)).resolves.toEqual({ status: 'accepted' })

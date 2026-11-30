@@ -21,14 +21,12 @@ beforeEach(() => {
   vi.clearAllMocks(); db.index.mockResolvedValue(); db.settings.mockReturnValue({ lean: async () => null })
   vi.stubEnv('REMINDER_ENCRYPTION_KEY', 'a'.repeat(64)); vi.stubEnv('VAPID_PUBLIC_KEY', 'offline-public')
   vi.stubEnv('VAPID_PRIVATE_KEY', 'offline-private'); vi.stubEnv('VAPID_SUBJECT', 'mailto:offline@example.invalid')
-  vi.stubEnv('WHATSAPP_APPROVED_OPERATORS', '{}')
 })
 afterEach(() => vi.unstubAllEnvs())
 describe('delivery settings shop boundaries offline', () => {
-  it('does not accept a phone without approval and consent or expose approved numbers', async () => {
+  it('rejects removed WhatsApp delivery settings', async () => {
     const response = await fetch(`${base}/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ push: false, whatsapp: true, operatorPhone: '+923001234567', operatorConsent: true, quietStart: '21:00', quietEnd: '08:00', revision: 0 }) })
     expect(response.status).toBe(400); expect(db.save).not.toHaveBeenCalled()
-    expect(db.settings).toHaveBeenCalledWith({ shop: 'owned-shop' })
   })
   it('cannot overwrite a push endpoint belonging to another account', async () => {
     db.subscribe.mockRejectedValue({ code: 11000 })

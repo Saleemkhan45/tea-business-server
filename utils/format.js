@@ -8,15 +8,3 @@ export function formatCompactPkr(amount) {
   if (Math.abs(value) >= 1000) return `PKR ${Math.round(value / 1000)}K`
   return formatPkr(value)
 }
-
-export function sanitizePhoneForWhatsApp(phone = '') {
-  const digits = String(phone).replace(/\D/g, '')
-  if (digits.startsWith('0')) return `92${digits.slice(1)}`
-  return digits
-}
-
-export function createWhatsAppUrl(phone, message) {
-  const cleanPhone = sanitizePhoneForWhatsApp(phone)
-  const encoded = encodeURIComponent(message)
-  return cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`
-}

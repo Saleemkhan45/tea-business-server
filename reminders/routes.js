@@ -3,14 +3,13 @@ import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
 import { validate } from '../middleware/validate.js'
 import { ReminderSettings, PushDevice, ReminderDelivery } from '../models/ReminderDelivery.js'
-import { reminderConfig, providerReady, operatorApproved } from './config.js'
+import { reminderConfig, providerReady } from './config.js'
 import { fingerprint, protect, allowedPushEndpoint } from './privacy.js'
 import { requireReminderIndexes } from './readiness.js'
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const settingsSchema = z.object({
-  push: z.boolean(), whatsapp: z.boolean(), operatorPhone: z.string().regex(/^(|\+[1-9]\d{7,14})$/).default(''),
-  operatorConsent: z.boolean().default(false), quietStart: time, quietEnd: time,
+  push: z.boolean(), quietStart: time, quietEnd: time,
   revision: z.number().int().nonnegative().safe(),
 }).strict()
 export const subscriptionSchema = z.object({
@@ -25,8 +24,7 @@ function admin(req, res, next) {
   next()
 }
 function serializeSettings(row) {
-  return { push: row?.push ?? false, whatsapp: row?.whatsapp ?? false,
-    operatorConfigured: Boolean(row?.protectedPhone), consentAt: row?.consentAt ?? null,
+  return { push: row?.push ?? false,
     quietStart: row?.quietStart ?? '21:00', quietEnd: row?.quietEnd ?? '08:00', revision: row?.revision ?? 0 }
 }
 export const reminderRoutes = express.Router()
@@ -35,7 +33,7 @@ reminderRoutes.use(rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true
 reminderRoutes.get('/capabilities', (req, res) => {
   const config = reminderConfig()
   res.json({ mode: config.live ? 'live' : 'dry_run', pushReady: providerReady('push', config),
-    whatsappReady: providerReady('whatsapp', config), vapidPublicKey: config.vapidPublic,
+    vapidPublicKey: config.vapidPublic,
     canManage: ['owner', 'admin'].includes(req.user.role) })
 })
 reminderRoutes.get('/settings', admin, async (req, res) => {
@@ -43,20 +41,16 @@ reminderRoutes.get('/settings', admin, async (req, res) => {
 })
 reminderRoutes.put('/settings', admin, validate(settingsSchema), async (req, res) => {
   await requireReminderIndexes()
-  const shop = req.user.shopId, actor = req.user.id, input = req.body, config = reminderConfig()
+  const shop = req.user.shopId, actor = req.user.id, input = req.body
   const previous = await ReminderSettings.findOne({ shop }).lean()
   if ((previous?.revision ?? 0) !== input.revision) return res.status(409).json({ message: 'Delivery settings changed. Reload before saving.' })
-  const values = { push: input.push, whatsapp: input.whatsapp, quietStart: input.quietStart, quietEnd: input.quietEnd }
-  if (input.whatsapp && (!input.operatorPhone || !input.operatorConsent || !operatorApproved(config, shop, input.operatorPhone))) {
-    return res.status(400).json({ message: 'WhatsApp requires an explicitly approved shop operator number and consent. Re-enter the approved number when enabling delivery.' })
-  }
-  if (input.whatsapp) Object.assign(values, { protectedPhone: protect(input.operatorPhone, config.encryptionKey, `${shop}:operator`),
-    phoneHash: fingerprint(input.operatorPhone), operator: actor, consentAt: new Date(), consentBy: actor, consentSource: 'approved_operator_settings' })
-  if (!input.whatsapp) Object.assign(values, { protectedPhone: null, phoneHash: null, operator: null, consentAt: null, consentBy: actor, consentSource: 'opted_out' })
+  // WhatsApp delivery was removed; clear any operator number saved by older versions.
+  const values = { push: input.push, whatsapp: false, quietStart: input.quietStart, quietEnd: input.quietEnd,
+    protectedPhone: null, phoneHash: null, operator: null, consentAt: null, consentBy: actor, consentSource: 'opted_out' }
   try {
     const saved = await ReminderSettings.findOneAndUpdate({ shop, revision: input.revision }, {
       $set: values, $inc: { revision: 1 }, $setOnInsert: { shop },
-      $push: { history: { push: values.push, whatsapp: values.whatsapp, phoneHash: values.phoneHash, actor, at: new Date(), quietStart: values.quietStart, quietEnd: values.quietEnd } },
+      $push: { history: { push: values.push, actor, at: new Date(), quietStart: values.quietStart, quietEnd: values.quietEnd } },
     }, { new: true, upsert: !previous, runValidators: true }).lean()
     if (!saved) return res.status(409).json({ message: 'Delivery settings changed. Reload before saving.' })
     res.json(serializeSettings(saved))

@@ -13,7 +13,6 @@ import { CustomerPayment } from '../models/CustomerPayment.js'
 import { Sale } from '../models/Sale.js'
 import { CollectionOccurrence, CollectionSchedule } from '../models/CollectionSchedule.js'
 import { ReminderDelivery } from '../models/ReminderDelivery.js'
-import { WhatsAppContact, WhatsAppConversation } from '../models/WhatsApp.js'
 import * as ledgerRepository from '../repositories/customerLedgerTransactionRepository.js'
 import * as customerLedgerService from './customerLedgerService.js'
 
@@ -235,7 +234,7 @@ export async function updateCustomer(input = {}, options = {}) {
 }
 
 // Removes the customer together with everything recorded for them: sales, khata entries,
-// payments, collection schedules and WhatsApp links. Cash book entries and stock levels are
+// payments and collection schedules. Cash book entries and stock levels are
 // left untouched because they record money and tea that physically moved.
 export async function deleteCustomer(input = {}) {
   const shop = requireObjectId(input.shop, 'Shop')
@@ -260,8 +259,6 @@ export async function deleteCustomer(input = {}) {
         occurrenceIds.length ? ReminderDelivery.deleteMany({ shop, occurrence: { $in: occurrenceIds } }, { session }) : null,
         CollectionOccurrence.deleteMany(scope, { session }),
         CollectionSchedule.deleteMany(scope, { session }),
-        WhatsAppContact.deleteMany(scope, { session }),
-        WhatsAppConversation.updateMany(scope, { $unset: { customer: '' } }, { session }),
       ])
       await Customer.deleteOne({ _id: customerId, shop }, { session })
       removed = { sales: sales.deletedCount, ledgerEntries: ledgerEntries.deletedCount, payments: payments.deletedCount }

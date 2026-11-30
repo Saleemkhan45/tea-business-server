@@ -9,7 +9,7 @@ import { Purchase } from '../models/Purchase.js'
 import { Sale } from '../models/Sale.js'
 import { Shop } from '../models/Shop.js'
 import { User } from '../models/User.js'
-import { createWhatsAppUrl, formatCompactPkr, formatPkr } from '../utils/format.js'
+import { formatCompactPkr, formatPkr } from '../utils/format.js'
 import { daysBetweenBusinessDates, getBusinessDate, previousBusinessDate } from '../utils/businessDay.js'
 
 let emitNotification = null
@@ -316,7 +316,6 @@ export async function evaluateUnpaidCustomers(options = {}) {
           lastPaymentBusinessDate: lastPayment?.businessDate ?? null,
           idleDays,
           businessDate: today,
-          whatsAppUrl: createWhatsAppUrl(customer.phone, `${reminderText} Please clear or update your payment when possible.`),
         },
         dedupeKey: `NO_PAYMENT:${customer._id}:${today}`,
       })

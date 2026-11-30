@@ -14,7 +14,6 @@ import { env } from './config/env.js'
 import { getClientOrigins } from './config/clientOrigins.js'
 import { connectDatabase, probeDatabase } from './config/db.js'
 import { apiRoutes } from './routes/index.js'
-import { whatsappWebhook } from './reminders/webhook.js'
 
 export function createApp({ databaseReady, databaseProbe } = {}) {
   const app = express()
@@ -68,7 +67,6 @@ export function createApp({ databaseReady, databaseProbe } = {}) {
 
   // Signature verification requires raw bytes.
   // Mount this route before JSON parsing.
-  app.use('/api/v1/reminder-webhook', whatsappWebhook)
 
   app.use(express.json({ limit: '1mb' }))
 

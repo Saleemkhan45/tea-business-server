@@ -40,7 +40,7 @@ export async function issueApproval(req, { password, email, method, path, payloa
     ? { shop: req.user.shopId, email: email?.trim().toLowerCase(), status: 'active' }
     : { _id: req.user.id, shop: req.user.shopId, status: 'active' }).select('+passwordHash +authVersion').lean()
   if (!await verifyPassword(password, user?.passwordHash) || !user) throw fail('Password authorization failed.', 403, 'INCORRECT_PASSWORD')
-  if (!/^\/api\/v1\/(customers|sales|regional|purchases|cashbook|collections|notifications|whatsapp)(\/|\?|$)/.test(path) || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw fail('This action cannot be authorized.', 400)
+  if (!/^\/api\/v1\/(customers|sales|regional|purchases|cashbook|collections|notifications)(\/|\?|$)/.test(path) || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw fail('This action cannot be authorized.', 400)
   const token = randomBytes(32).toString('hex'), expiresAt = new Date(Date.now() + 60000)
   const saved = await AuthSession.updateOne({ _id: req.auth.session._id, revokedAt: null, expiresAt: { $gt: new Date() } }, {
     $push: { approvals: { $each: [{ tokenHash: hashToken(token), actionHash: actionHash(method, path, payload), operator: user._id, authVersion: user.authVersion ?? 0, expiresAt, usedAt: null }], $slice: -32 } },
