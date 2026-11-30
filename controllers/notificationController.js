@@ -5,6 +5,12 @@ import { Item } from '../models/Item.js'
 import { NOTIFICATION_TYPES, Notification } from '../models/Notification.js'
 import { NotificationRead } from '../models/NotificationRead.js'
 import { DEFAULT_NOTIFICATION_ENABLED, NotificationSettings } from '../models/NotificationSettings.js'
+import { evaluateLowStockForShop, lowStockAlertOn, stockKgByItem } from '../services/notificationService.js'
+
+// Low-stock checks run when notifications are read (the bell polls every 30 seconds).
+async function refreshLowStock(shop) {
+  try { await evaluateLowStockForShop(shop) } catch { /* never block reading notifications */ }
+}
 
 export const listNotificationsQuerySchema = z.object({
   unread: z.enum(['true', 'false']).optional(),
@@ -22,10 +28,11 @@ const enabledSettingsSchema = z.object(Object.fromEntries(NOTIFICATION_TYPES.map
 
 export const updateSettingsSchema = z.object({
   enabled: enabledSettingsSchema.optional(),
+  // The full list of products with a low-stock alert; products left out have their alert turned off.
   lowStockThresholds: z.array(z.object({
     itemId: z.string().refine(value => mongoose.Types.ObjectId.isValid(value), 'Invalid item id.'),
-    threshold: z.coerce.number().min(0).max(1000000),
-  })).optional(),
+    threshold: z.coerce.number().min(0, 'Threshold cannot be negative.').max(1000000),
+  })).max(500).refine(rows => new Set(rows.map(row => row.itemId)).size === rows.length, 'Each product can have only one low-stock alert.').optional(),
   noPaymentCutoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   muteUntil: z.union([z.string().datetime(), z.null()]).optional(),
   soundEnabled: z.boolean().optional(),
@@ -71,6 +78,7 @@ async function serializeNotifications(notifications, userId) {
 export async function listNotifications(req, res, next) {
   try {
     await refreshCollectionNotifications(req.user.shopId)
+    await refreshLowStock(req.user.shopId)
     const { unread, type, page, limit } = req.query
     const settings = await getSettingsForUser(req.user.id)
     const enabled = normalizeEnabled(settings)
@@ -106,6 +114,7 @@ export async function listNotifications(req, res, next) {
 export async function getUnreadCount(req, res, next) {
   try {
     await refreshCollectionNotifications(req.user.shopId)
+    await refreshLowStock(req.user.shopId)
     const settings = await getSettingsForUser(req.user.id)
     const enabled = normalizeEnabled(settings)
     const enabledTypes = NOTIFICATION_TYPES.filter(notificationType => enabled[notificationType] !== false)
@@ -163,17 +172,21 @@ export async function getSettings(req, res, next) {
   try {
     const settings = await getSettingsForUser(req.user.id)
     const items = await Item.find({ shop: req.user.shopId, status: 'active' }).sort({ name: 1 }).lean()
+    const stock = await stockKgByItem(req.user.shopId, items.map(item => item._id))
+    const stockKg = item => Math.round(((stock.get(String(item._id)) ?? 0) + (item.stockKg ?? 0)) * 1000) / 1000
     res.json({
       enabled: normalizeEnabled(settings),
       noPaymentCutoffTime: settings.noPaymentCutoffTime,
       muteUntil: settings.muteUntil,
       soundEnabled: settings.soundEnabled,
-      lowStockThresholds: items.map(item => ({
+      lowStockThresholds: items.filter(lowStockAlertOn).map(item => ({
         itemId: String(item._id),
         itemName: item.name,
-        stockKg: item.stockKg,
+        stockKg: stockKg(item),
         threshold: item.lowStockThreshold,
       })),
+      // Products without an alert yet, offered in the "Add product alert" picker.
+      lowStockProducts: items.map(item => ({ itemId: String(item._id), itemName: item.name, teaType: item.teaType, stockKg: stockKg(item) })),
     })
   } catch (error) {
     next(error)
@@ -197,13 +210,21 @@ export async function updateSettings(req, res, next) {
         threshold: item.threshold,
       }))
 
+      const listed = req.body.lowStockThresholds.map(item => item.itemId)
+      const known = await Item.countDocuments({ shop: req.user.shopId, _id: { $in: listed } })
+      if (known !== listed.length) return res.status(400).json({ message: 'One of the products no longer exists. Reload and try again.' })
       await Promise.all(req.body.lowStockThresholds.map(item => Item.updateOne(
         { _id: item.itemId, shop: req.user.shopId },
-        { $set: { lowStockThreshold: item.threshold } },
+        { $set: { lowStockThreshold: item.threshold, lowStockAlert: true } },
       )))
+      await Item.updateMany(
+        { shop: req.user.shopId, _id: { $nin: listed } },
+        { $set: { lowStockAlert: false, lowStockAlertActive: false } },
+      )
     }
 
     await NotificationSettings.updateOne({ user: req.user.id }, { $set: update }, { upsert: true })
+    await refreshLowStock(req.user.shopId)
     return getSettings(req, res, next)
   } catch (error) {
     next(error)

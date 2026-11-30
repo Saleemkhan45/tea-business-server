@@ -10,6 +10,8 @@ const itemSchema = new mongoose.Schema({
   stockKg: { type: Number, required: true, min: 0, default: 0 },
   sellingPrice: { type: Number, min: 0, validate: Number.isSafeInteger },
   lowStockThreshold: { type: Number, required: true, min: 0, default: 100 },
+  // Low-stock alert switch managed in Settings. Missing (older products) counts as on.
+  lowStockAlert: { type: Boolean },
   lowStockAlertActive: { type: Boolean, default: false },
   lowStockAlertCycle: { type: Number, default: 0 },
   status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },

@@ -4,6 +4,7 @@ import { CustomerPayment } from '../models/CustomerPayment.js'
 import { CollectionSchedule } from '../models/CollectionSchedule.js'
 import { DEFAULT_NOTIFICATION_ENABLED, NotificationSettings } from '../models/NotificationSettings.js'
 import { Item } from '../models/Item.js'
+import { RegionalStock } from '../models/RegionalStock.js'
 import { Notification } from '../models/Notification.js'
 import { Purchase } from '../models/Purchase.js'
 import { Sale } from '../models/Sale.js'
@@ -175,42 +176,70 @@ export async function notifyPurchaseAdded(purchaseId) {
   }
 }
 
-export async function evaluateStock(itemId) {
-  const item = await Item.findById(itemId)
-  if (!item || item.status !== 'active') return null
+// Real stock for a product = regional balances (grams) + any legacy unallocated Item.stockKg.
+export async function stockKgByItem(shop, itemIds) {
+  const match = { shop: toObjectId(shop), ...(itemIds ? { item: { $in: itemIds.map(toObjectId) } } : {}) }
+  const rows = await RegionalStock.aggregate([{ $match: match }, { $group: { _id: '$item', grams: { $sum: '$quantityGrams' } } }])
+  return new Map(rows.map(row => [String(row._id), row.grams / 1000]))
+}
 
-  if (item.stockKg > item.lowStockThreshold) {
-    if (item.lowStockAlertActive) {
-      item.lowStockAlertActive = false
-      await item.save()
-    }
+export function lowStockAlertOn(item) {
+  return item.lowStockAlert !== false
+}
+
+async function evaluateItemStock(item, regionalKg) {
+  if (!item || item.status !== 'active') return null
+  const stockKg = Math.round(((regionalKg ?? 0) + (item.stockKg ?? 0)) * 1000) / 1000
+  const threshold = item.lowStockThreshold ?? 0
+  if (!lowStockAlertOn(item) || stockKg > threshold) {
+    if (item.lowStockAlertActive) await Item.updateOne({ _id: item._id }, { $set: { lowStockAlertActive: false } })
     return null
   }
-
   if (item.lowStockAlertActive) return null
-
-  item.lowStockAlertActive = true
-  item.lowStockAlertCycle += 1
-  await item.save()
+  // Claim the alert atomically so two requests never send the same alert twice.
+  const claimed = await Item.findOneAndUpdate({ _id: item._id, lowStockAlertActive: { $ne: true } },
+    { $set: { lowStockAlertActive: true }, $inc: { lowStockAlertCycle: 1 } }, { new: true }).lean()
+  if (!claimed) return null
 
   const businessDate = getBusinessDate()
-  const severity = item.stockKg <= 0 ? 'danger' : 'warning'
+  const out = stockKg <= 0
   return create({
     shop: item.shop,
     type: 'LOW_STOCK',
-    severity,
-    title: item.stockKg <= 0 ? `${item.name} is out of stock` : `${item.name} is low`,
-    message: `${item.name} is low: ${item.stockKg.toLocaleString('en-PK')} kg left (limit ${item.lowStockThreshold.toLocaleString('en-PK')} kg).`,
+    severity: out ? 'danger' : 'warning',
+    title: out ? `${item.name} is out of stock` : `${item.name} is low`,
+    message: `${item.name} is low: ${stockKg.toLocaleString('en-PK')} kg left (alert at ${threshold.toLocaleString('en-PK')} kg).`,
     entityType: 'Item',
     entityId: item._id,
-    meta: {
-      itemName: item.name,
-      stockKg: item.stockKg,
-      thresholdKg: item.lowStockThreshold,
-      businessDate,
-    },
-    dedupeKey: `LOW_STOCK:${item._id}:${businessDate}:${item.lowStockAlertCycle}`,
+    meta: { itemName: item.name, stockKg, thresholdKg: threshold, businessDate },
+    dedupeKey: `LOW_STOCK:${item._id}:${businessDate}:${claimed.lowStockAlertCycle}`,
   })
+}
+
+// Checks every product in the shop; safe to call often (alerts fire once per drop below the threshold).
+export async function evaluateLowStockForShop(shop) {
+  if (!shop || mongoose.connection.readyState !== 1) return []
+  const items = await Item.find({ shop: toObjectId(shop), status: 'active' }).lean()
+  if (!items.length) return []
+  const stock = await stockKgByItem(shop, items.map(item => item._id))
+  const created = []
+  for (const item of items) {
+    const notification = await evaluateItemStock(item, stock.get(String(item._id)))
+    if (notification) created.push(notification)
+  }
+  return created
+}
+
+// Accepts a catalog product id or a regional stock id (sales pass the latter).
+export async function evaluateStock(itemOrStockId) {
+  let item = await Item.findById(itemOrStockId).lean()
+  if (!item) {
+    const stock = await RegionalStock.findById(itemOrStockId).select('item').lean()
+    if (stock) item = await Item.findById(stock.item).lean()
+  }
+  if (!item) return null
+  const stock = await stockKgByItem(item.shop, [item._id])
+  return evaluateItemStock(item, stock.get(String(item._id)))
 }
 
 export async function evaluatePurchase(purchaseInput) {
