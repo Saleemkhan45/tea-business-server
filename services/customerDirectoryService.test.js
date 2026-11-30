@@ -275,7 +275,7 @@ describe('customer directory service', () => {
     const result = await service.listCustomers({ shop, page: 2, limit: 2 })
 
     expect(customerModel.find).toHaveBeenCalledWith({ shop })
-    expect(query.select).toHaveBeenCalledWith('_id name phone address region city status')
+    expect(query.select).toHaveBeenCalledWith('_id name phone address region city notes status')
     expect(query.sort).toHaveBeenCalledWith({ name: 1, _id: 1 })
     expect(query.skip).toHaveBeenCalledWith(2)
     expect(query.limit).toHaveBeenCalledWith(2)

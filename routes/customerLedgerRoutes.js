@@ -1,5 +1,5 @@
 import express from 'express'
-import { createCustomer, deleteCustomer, getCustomerById, listCustomers } from '../controllers/customerDirectoryController.js'
+import { createCustomer, deleteCustomer, getCustomerById, listCustomers, updateCustomer } from '../controllers/customerDirectoryController.js'
 import {
   createAdjustment,
   createOpeningBalance,
@@ -20,6 +20,7 @@ import {
   adjustmentBodySchema,
   customerDirectoryQuerySchema,
   customerBodySchema,
+  customerUpdateBodySchema,
   customerParamsSchema,
   dailyPaymentsQuerySchema,
   ledgerQuerySchema,
@@ -41,6 +42,8 @@ customerLedgerRoutes.use(requireAuth)
 customerLedgerRoutes.get('/', validate(customerDirectoryQuerySchema, 'query'), listCustomers)
 customerLedgerRoutes.post('/', validate(customerBodySchema), createCustomer)
 customerLedgerRoutes.get('/:customerId', validate(customerParamsSchema, 'params'), getCustomerById)
+customerLedgerRoutes.patch('/:customerId',
+  validate(customerParamsSchema, 'params'), validate(customerUpdateBodySchema), updateCustomer)
 customerLedgerRoutes.delete('/:customerId', validate(customerParamsSchema, 'params'), deleteCustomer)
 customerLedgerRoutes.get('/:customerId/ledger',
   validate(customerParamsSchema, 'params'), validate(ledgerQuerySchema, 'query'), getLedger)

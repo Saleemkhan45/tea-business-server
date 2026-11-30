@@ -19,6 +19,15 @@ export async function getCustomerById(req, res) {
   res.json({ customer })
 }
 
+export async function updateCustomer(req, res) {
+  const customer = await customerDirectoryService.updateCustomer({
+    ...req.body,
+    shop: req.user.shopId,
+    customerId: req.params.customerId,
+  })
+  res.json({ customer })
+}
+
 export async function deleteCustomer(req, res) {
   const result = await customerDirectoryService.deleteCustomer({
     shop: req.user.shopId,

@@ -34,6 +34,13 @@ export const customerBodySchema = z.object({
   openingBalancePkr: integerPkr.nonnegative().optional(),
   idempotencyKey: text(CUSTOMER_CREATION_IDEMPOTENCY_KEY_MAX_LENGTH).optional(),
 }).strict()
+export const customerUpdateBodySchema = z.object({
+  name: text(160), phone,
+  address: z.string().trim().max(300).optional(), region: z.string().trim().max(120).optional(),
+  city: z.string().trim().max(120).optional(),
+  notes: customerNotes,
+  status: z.enum(['active', 'inactive']).optional(),
+}).strict()
 export const transactionParamsSchema = z.object({ customerId: objectId, transactionId: objectId }).strict()
 export const customerDirectoryQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(CUSTOMER_DIRECTORY_MAX_PAGE).default(CUSTOMER_DIRECTORY_DEFAULT_PAGE),

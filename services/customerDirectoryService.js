@@ -169,7 +169,7 @@ export async function listCustomers(input = {}, options = {}) {
 
   const [customers, total] = await Promise.all([
     withSession(Customer.find(filter)
-      .select('_id name phone address region city status')
+      .select('_id name phone address region city notes status')
       .sort(CUSTOMER_DIRECTORY_SORT)
       .skip(skip)
       .limit(limit), options).lean(),
@@ -196,6 +196,40 @@ export async function listCustomers(input = {}, options = {}) {
 
 function httpError(message, statusCode) {
   return Object.assign(new Error(message), { statusCode })
+}
+
+const EDITABLE_TEXT_FIELDS = Object.freeze([
+  ['address', 'Customer address', 300],
+  ['region', 'Customer region', 120],
+  ['city', 'Customer city', 120],
+  ['notes', 'Customer notes', 1000],
+])
+
+// Only contact details and status change here; khata balances stay in the ledger.
+export async function updateCustomer(input = {}, options = {}) {
+  const shop = requireObjectId(input.shop, 'Shop')
+  const customerId = requireObjectId(input.customerId, 'Customer')
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  if (!name || name.length > 160) throw new TypeError('Customer name is required and must be at most 160 characters.')
+  const set = { name }
+  const unset = {}
+  const phone = normalizePhone(input.phone)
+  if (phone) set.phone = phone
+  else if (input.phone !== undefined) unset.phone = ''
+  for (const [field, label, maxLength] of EDITABLE_TEXT_FIELDS) {
+    const value = normalizeOptionalText(input[field], label, maxLength)
+    if (value) set[field] = value
+    else if (input[field] !== undefined) unset[field] = ''
+  }
+  if (input.status !== undefined) set.status = normalizeStatus(input.status) ?? 'active'
+  const update = { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
+  const customer = await withSession(Customer.findOneAndUpdate({ _id: customerId, shop }, update, { new: true, runValidators: true })
+    .select('_id name phone address region city notes status createdAt'), options).lean()
+  if (!customer) throw new Error('Customer not found.')
+  return {
+    ...customerResponse(customer),
+    currentBalancePkr: await balanceForCustomer(shop, customer._id, options),
+  }
 }
 
 // Customers with any financial history are kept so the khata, sales and reports stay accurate.
