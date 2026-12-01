@@ -8,7 +8,7 @@ vi.mock('../models/Item.js', () => ({ Item: { findOne: db.item } }))
 vi.mock('../models/RegionalStock.js', () => ({ RegionalStock: { exists: db.stockExists, findOneAndUpdate: db.stockUpdate } }))
 vi.mock('../models/RegionalStockOperation.js', () => ({ RegionalStockOperation: { init: vi.fn(), create: db.movement } }))
 vi.mock('../models/User.js', () => ({ User: { exists: db.actor } }))
-import { createPurchase, receivePurchase, payPurchase, voidPurchase } from './purchaseService.js'
+import { createPurchase, receivePurchase, payPurchase, voidPurchase, purchaseTotal } from './purchaseService.js'
 
 const shop = '507f1f77bcf86cd799439001', actor = '507f1f77bcf86cd799439002', region = '507f1f77bcf86cd799439003', other = '507f1f77bcf86cd799439004', item = '507f1f77bcf86cd799439005', supplier = '507f1f77bcf86cd799439006'
 const input = { shop, actor, supplier, item, receivingRegion: region, businessDate: '2026-10-15', quantityKg: 200, unitCost: 600, status: 'received', idempotencyKey: 'purchase-1' }
@@ -150,8 +150,8 @@ describe('regional purchase orchestration (simulated transactions, no database c
     allowed = false; await expect(createPurchase(input)).rejects.toThrow('owner or admin')
     expect(db.create).not.toHaveBeenCalled()
   })
-  it('rejects fractional PKR totals and forged audit fields before performing writes', async () => {
-    await expect(createPurchase({ ...input, quantityKg: 0.001, unitCost: 1 })).rejects.toThrow('whole PKR subtotal')
+  it('rounds small-quantity totals and rejects forged audit fields before performing writes', async () => {
+    expect(purchaseTotal({ quantityKg: 0.25, unitCost: 1550, taxAmount: 0, shippingAmount: 0, discountAmount: 0 })).toBe(388)
     await expect(createPurchase({ ...input, createdBy: other })).rejects.toThrow()
     await expect(createPurchase({ ...input, payment: { amountPkr: 120001, method: 'cash', businessDate: input.businessDate, idempotencyKey: 'overpayment' } })).rejects.toThrow('exceeds')
     expect(db.create).not.toHaveBeenCalled()

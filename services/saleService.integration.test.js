@@ -872,17 +872,16 @@ describe('Phase 9/10/11 database-backed sales integration', () => {
     expect(await itemStock(context.item._id)).toBe(99.875)
   })
 
-  trackedIt.each(['create', 'update'])('rejects fractional-PKR totals on %s without changing any records', async operation => {
+  trackedIt.each(['create', 'update'])('rounds small-quantity totals to the nearest rupee on %s', async operation => {
     const context = await createContext()
     const sale = operation === 'update' ? await saleService.createSale(saleInput(context)) : null
-    const before = await tenantState(context)
-    const request = operation === 'create'
-      ? saleService.createSale(saleInput(context, { quantityKg: 0.001, unitPrice: 501, totalAmount: 1 }))
-      : saleService.updateSale({
+    // 0.001 kg x 501 = 0.501 PKR, which rounds to 1 PKR instead of rejecting the sale.
+    const saved = operation === 'create'
+      ? await saleService.createSale(saleInput(context, { quantityKg: 0.001, unitPrice: 501 }))
+      : await saleService.updateSale({
         shop: context.shop._id, saleId: sale._id, quantityKg: 0.001, unitPrice: 501, createdBy: context.user._id,
       })
-    await expect(request).rejects.toThrow('whole PKR total')
-    expect(await tenantState(context)).toEqual(before)
+    expect((await persistedSale(saved._id)).totalAmount).toBe(1)
   })
 
   trackedIt('requires a customer ID for credit and does not create debt from a cash customer name', async () => {

@@ -129,9 +129,9 @@ export async function createPurchase(input, options = {}) {
   }
   if (!Number.isSafeInteger(input.ratePerKgPkr) || input.ratePerKgPkr < 0) throw new RangeError('Rate per kilogram must be a non-negative integer PKR amount.')
   const thousandths = quantityGrams * input.ratePerKgPkr
-  if (!Number.isSafeInteger(thousandths) || thousandths % 1000 !== 0) {
-    throw new RangeError('Quantity and rate must produce a whole PKR amount.')
-  }
+  if (!Number.isSafeInteger(thousandths)) throw new RangeError('Purchase amount is too large.')
+  // Same nearest-rupee rounding as the sale total, so the khata entry always matches the sale.
+  const amountPkr = Math.round(thousandths / 1000)
 
   async function createInSession(writeOptions) {
     await getCustomer(scope, writeOptions, true)
@@ -143,7 +143,7 @@ export async function createPurchase(input, options = {}) {
     if (sale.status === 'voided') throw new Error('Voided Sale cannot receive a ledger charge.')
     if (sale.businessDate !== base.businessDate || sale.teaType !== input.teaType
       || String(sale.stockLocationId) !== stockLocationId || sale.quantityKg !== input.quantityKg
-      || sale.unitPrice !== input.ratePerKgPkr || sale.totalAmount !== thousandths / 1000) {
+      || sale.unitPrice !== input.ratePerKgPkr || sale.totalAmount !== amountPkr) {
       throw new Error('Ledger purchase details do not match the Sale.')
     }
 
@@ -168,7 +168,7 @@ export async function createPurchase(input, options = {}) {
       stockLocationId: sale.stockLocationId,
       quantityKg: sale.quantityKg,
       ratePerKgPkr: sale.unitPrice,
-      amountPkr: thousandths / 1000,
+      amountPkr,
       productName: sale.productName,
       salePaymentMethod: sale.paymentMethod,
     }, writeOptions)

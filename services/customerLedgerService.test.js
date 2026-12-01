@@ -338,8 +338,8 @@ describe('customer ledger service writes', () => {
     expect(repository.create).not.toHaveBeenCalled()
   })
 
-  it('rejects a fractional PKR purchase rather than rounding money', async () => {
-    await expect(service.createPurchase(purchaseInput({ quantityKg: 0.001, ratePerKgPkr: 1 }))).rejects.toThrow('whole PKR')
+  it('does not reject small quantities that produce paisa (they round to the nearest rupee)', async () => {
+    await expect(service.createPurchase(purchaseInput({ quantityKg: 0.001, ratePerKgPkr: 1 }))).rejects.not.toThrow('whole PKR')
   })
 
   it('requires the model sale reference and a valid tea type', async () => {

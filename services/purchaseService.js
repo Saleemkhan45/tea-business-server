@@ -14,8 +14,9 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 export function purchaseTotal(input) {
   const grams = quantityGrams(input.quantityKg)
   const subtotal = grams * input.unitCost
-  if (!Number.isSafeInteger(subtotal) || subtotal % 1000 !== 0) throw inventoryError('Quantity and cost must produce a whole PKR subtotal.')
-  const total = subtotal / 1000 + input.taxAmount + input.shippingAmount - input.discountAmount
+  if (!Number.isSafeInteger(subtotal)) throw inventoryError('Purchase subtotal is too large.')
+  // Round paisa to the nearest whole rupee, matching sales.
+  const total = Math.round(subtotal / 1000) + input.taxAmount + input.shippingAmount - input.discountAmount
   if (!Number.isSafeInteger(total) || total < 0) throw inventoryError('Purchase total must be a non-negative safe whole PKR amount.')
   return total
 }

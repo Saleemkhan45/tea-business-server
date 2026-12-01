@@ -109,10 +109,9 @@ function requireUnitPrice(value) {
 function calculateSaleAmountPkr(quantityKg, unitPrice) {
   const quantityGrams = Math.round(quantityKg * 1000)
   const thousandths = quantityGrams * unitPrice
-  if (!Number.isSafeInteger(thousandths) || thousandths % 1000 !== 0) {
-    throw new RangeError('Quantity and unit price must produce a whole PKR total.')
-  }
-  return thousandths / 1000
+  if (!Number.isSafeInteger(thousandths)) throw new RangeError('Sale total is too large.')
+  // Small quantities can give paisa (e.g. 0.25 kg x 1550 = 387.50); round to the nearest whole rupee.
+  return Math.round(thousandths / 1000)
 }
 
 function sameObjectId(first, second) {
