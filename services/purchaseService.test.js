@@ -144,11 +144,17 @@ describe('regional purchase orchestration (simulated transactions, no database c
     await expect(voidPurchase({ shop, actor, purchaseId: purchase._id, reason: 'Return' })).rejects.toThrow('insufficient')
     expect(state.purchases[0].status).toBe('received'); expect(state.movements).toHaveLength(1)
   })
-  it('rejects foreign or inactive destinations, suppliers, products, missing assignments and unauthorized actors', async () => {
+  it('rejects foreign or inactive destinations, suppliers, products and unauthorized actors', async () => {
     for (const change of [{ receivingRegion: other }, { supplier: other }, { item: other }]) await expect(createPurchase({ ...input, ...change })).rejects.toThrow()
-    state.stocks = []; await expect(createPurchase(input)).rejects.toThrow('Assign this product')
     allowed = false; await expect(createPurchase(input)).rejects.toThrow('owner or admin')
     expect(db.create).not.toHaveBeenCalled()
+  })
+  it('sets a product up in the receiving region the first time it is bought there', async () => {
+    db.stockUpdate.mockClear()
+    await createPurchase({ ...input, idempotencyKey: 'first-purchase-in-region' }).catch(() => {})
+    const assignment = db.stockUpdate.mock.calls.find(([, update]) => update?.$setOnInsert)
+    expect(assignment?.[2]).toMatchObject({ upsert: true })
+    expect(assignment?.[1].$setOnInsert).toMatchObject({ quantityGrams: 0 })
   })
   it('rounds small-quantity totals and rejects forged audit fields before performing writes', async () => {
     expect(purchaseTotal({ quantityKg: 0.25, unitCost: 1550, taxAmount: 0, shippingAmount: 0, discountAmount: 0 })).toBe(388)

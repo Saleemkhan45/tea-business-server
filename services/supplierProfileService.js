@@ -43,7 +43,7 @@ export async function supplierProfile({ shop, supplierId, ...raw }) {
 function facet(query, stages = []) {
   return { $facet: { rows: [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, ...stages], total: [{ $count: 'count' }] } }
 }
-const purchaseProjection = { $project: { _id: 1, businessDate: 1, reference: 1, productName: 1, quantityKg: 1, unitCost: 1, totalAmount: 1, regionName: 1, receivingRegion: 1, status: 1 } }
+const purchaseProjection = { $project: { _id: 1, businessDate: 1, createdAt: 1, createdBy: 1, reference: 1, productName: 1, quantityKg: 1, unitCost: 1, totalAmount: 1, regionName: 1, receivingRegion: 1, status: 1 } }
 function operatorLookup(field, output, shop) {
   return [{ $lookup: { from: 'users', let: { operatorId: field }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ['$_id', '$$operatorId'] }, { $eq: ['$shop', id(shop)] }] } } }, { $project: { _id: 0, name: 1 } }], as: '_operator' } },
     { $set: { [output]: { $ifNull: [{ $arrayElemAt: ['$_operator.name', 0] }, null] } } }, { $unset: '_operator' }]
@@ -73,7 +73,7 @@ export async function supplierHistory({ shop, supplierId, ...raw }) {
     } }]).option({ maxTimeMS: 5000 })
     return { products: result?.products ?? [], regions: result?.regions ?? [], trend: result?.trend.reverse() ?? [] }
   }
-  if (query.tab === 'purchases') stages.push({ $sort: { businessDate: -1, _id: -1 } }, facet(query, [purchaseProjection]))
+  if (query.tab === 'purchases') stages.push({ $sort: { businessDate: -1, createdAt: -1, _id: -1 } }, facet(query, [purchaseProjection, ...operatorLookup('$createdBy', 'operatorName', shop)]))
   if (query.tab === 'payments') stages.push({ $unwind: { path: '$payments', includeArrayIndex: 'paymentIndex' } },
     { $sort: { 'payments.businessDate': -1, _id: -1, paymentIndex: -1 } }, facet(query, [
       ...operatorLookup('$payments.createdBy', 'operatorName', shop),

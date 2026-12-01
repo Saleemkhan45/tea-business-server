@@ -41,8 +41,12 @@ async function validateDestination(payload, shop, session) {
   const supplier = await Supplier.findOne({ _id: payload.supplier, shop, status: 'active' }).session(session).lean()
   if (!item || !supplier) throw inventoryError('Active shop-owned product and supplier are required.', 404)
   // Claim the assignment even for pending purchases, serializing with unused-assignment removal.
-  const stock = await RegionalStock.findOneAndUpdate({ shop, region: payload.receivingRegion, item: payload.item }, { $inc: { assignmentRevision: 1 } }, { session, new: false, runValidators: true })
-  if (!stock) throw inventoryError('Assign this product to the receiving region before recording a purchase.', 409)
+  // Buying a product into a region for the first time sets it up there (0 kg until received).
+  await RegionalStock.findOneAndUpdate(
+    { shop, region: payload.receivingRegion, item: payload.item },
+    { $inc: { assignmentRevision: 1 }, $setOnInsert: { shop, region: payload.receivingRegion, item: payload.item, quantityGrams: 0 } },
+    { session, upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+  )
   return { regionName: region.name, productName: item.name, supplierName: supplier.name }
 }
 async function movePurchaseStock(purchase, actor, session, reverse = false, reason = 'Purchase received') {
