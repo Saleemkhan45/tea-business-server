@@ -19,6 +19,7 @@ const supplierSchema = new mongoose.Schema({
   alternatePhone: { type: String, trim: true, maxlength: 40 },
   contactPerson: { type: String, trim: true, maxlength: 160 },
   email: { type: String, trim: true, maxlength: 254 },
+  country: { type: String, trim: true, maxlength: 120 },
   city: { type: String, trim: true, maxlength: 120 },
   address: { type: String, trim: true, maxlength: 500 },
   notes: { type: String, trim: true, maxlength: 2000 },

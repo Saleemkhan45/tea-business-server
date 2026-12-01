@@ -18,7 +18,7 @@ const offerings = z.array(offering).max(100).default([]).refine(values => new Se
 export const supplierInput = z.object({
   name: z.string().trim().min(1).max(160).transform(value => value.replace(/\s+/g, ' ')), contactPerson: text(160), phone, alternatePhone: phone,
   email: text(254).transform(value => value.toLowerCase()).refine(value => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value), 'Enter a valid email.'),
-  city: text(120), address: text(500), notes: text(2000), regions: ids, products: ids, productOfferings: offerings,
+  country: text(120), city: text(120), address: text(500), notes: text(2000), regions: ids, products: ids, productOfferings: offerings,
   status: z.enum(['active', 'inactive']).default('active'),
 })
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
