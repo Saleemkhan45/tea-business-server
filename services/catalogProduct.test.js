@@ -56,7 +56,10 @@ describe('catalog creation and opening stock (offline simulated transactions)', 
     await expect(createProduct({ ...opening, openingQuantityKg })).rejects.toThrow()
     expect(db.create).not.toHaveBeenCalled()
   })
-  it.each([undefined, 0, -1, 1.5, Infinity, NaN])('rejects unsupported custom price %s', async sellingPrice => {
+  it.each([undefined, 0])('accepts a custom product without a positive selling price (%s)', async sellingPrice => {
+    await expect(createProduct({ ...input, sellingPrice })).resolves.toBeTruthy()
+  })
+  it.each([-1, 1.5, Infinity, NaN])('rejects invalid custom price %s', async sellingPrice => {
     await expect(createProduct({ ...input, sellingPrice })).rejects.toThrow()
     expect(db.create).not.toHaveBeenCalled()
   })

@@ -165,9 +165,10 @@ function publicProduct(product) {
 export async function createProduct({ shop, actor, ...input }) {
   await requireManager(shop, actor)
   const name = text(input.name, 'Product name', 160)
+  // Products can be created by name alone (e.g. from a purchase); the tea type is then 'Other'.
+  input = { ...input, teaType: input.teaType ?? 'Other' }
   if (!ITEM_TEA_TYPES.includes(input.teaType)) throw inventoryError('Tea type is invalid.')
   if (input.sellingPrice !== undefined && (!Number.isSafeInteger(input.sellingPrice) || input.sellingPrice < 0)) throw inventoryError('Selling price must be a non-negative whole PKR amount.')
-  if (input.teaType === 'Other' && !(input.sellingPrice > 0)) throw inventoryError('Custom products require a positive whole PKR selling price.')
   const lowStockThreshold = input.lowStockThreshold ?? 100
   if (typeof lowStockThreshold !== 'number' || !Number.isFinite(lowStockThreshold) || lowStockThreshold < 0) throw inventoryError('Low stock threshold must be non-negative kg.')
   const status = input.status ?? 'active'
